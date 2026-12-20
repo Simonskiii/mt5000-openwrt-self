@@ -48,6 +48,7 @@ jobs:
           git remote add origin https://github.com/openwrt/openwrt.git
           git fetch --depth 1 origin pull/24237/head:pr-24237
           git checkout pr-24237
+          git rev-parse HEAD
 
       - name: Update and install feeds
         working-directory: openwrt
@@ -59,21 +60,49 @@ jobs:
         if: ${{ inputs.enable_fullcone == true }}
         working-directory: openwrt
         run: |
-          curl -sSL https://raw.githubusercontent.com/mufeng05/turboacc/main/add_turboacc.sh -o add_turboacc.sh
+          curl -fsSL https://raw.githubusercontent.com/mufeng05/turboacc/main/add_turboacc.sh -o add_turboacc.sh
           bash add_turboacc.sh
 
+      - name: Fix FullCone patch for firewall4 2026-11-08
+        if: ${{ inputs.enable_fullcone == true }}
+        working-directory: openwrt
+        run: |
+          fw4_makefile=package/network/config/firewall4/Makefile
+          p=package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
+          grep '^PKG_SOURCE_DATE:=' "$fw4_makefile"
+          if grep -qx 'PKG_SOURCE_DATE:=2026-11-08' "$fw4_makefile" &&
+             grep -q '^@@ -5,6 +5,10 @@ config defaults$' "$p"; then
+            sed -i \
+              -e 's/^@@ -5,6 +5,10 @@ config defaults$/@@ -5,4 +5,8 @@ config defaults/' \
+              -e '/^ # Uncomment this line to disable ipv6 rules$/d' \
+              -e '/^ #[[:space:]]*option disable_ipv6[[:space:]]*1$/d' \
+              "$p"
+            echo 'Fixed outdated firewall4 patch context.'
+          else
+            echo 'Known patch/version combination not detected; leaving patch unchanged.'
+          fi
+
       - name: Apply custom config & LAN IP
+        env:
+          ENABLE_FULLCONE: ${{ inputs.enable_fullcone }}
+          LAN_IP: ${{ inputs.lan_ip }}
         run: |
           cp mt5000.config openwrt/.config
-          if [ "${{ inputs.enable_fullcone }}" = "true" ]; then
-            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> openwrt/.config
-            echo "CONFIG_PACKAGE_luci-i18n-turboacc-zh-cn=y" >> openwrt/.config
+          if [ "$ENABLE_FULLCONE" = "true" ]; then
+            echo 'CONFIG_PACKAGE_luci-app-turboacc=y' >> openwrt/.config
+            echo 'CONFIG_PACKAGE_luci-i18n-turboacc-zh-cn=y' >> openwrt/.config
           fi
-          if [ -n "${{ inputs.lan_ip }}" ] && [ "${{ inputs.lan_ip }}" != "192.168.1.1" ]; then
-            sed -i "s/192.168.1.1/${{ inputs.lan_ip }}/g" openwrt/package/base-files/files/bin/config_generate
+          if [ -n "$LAN_IP" ] && [ "$LAN_IP" != '192.168.1.1' ]; then
+            python3 -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$LAN_IP"
+            sed -i "s/192\.168\.1\.1/$LAN_IP/g" openwrt/package/base-files/files/bin/config_generate
           fi
           cd openwrt
           make defconfig
+
+      - name: Check firewall4 patches
+        if: ${{ inputs.enable_fullcone == true }}
+        working-directory: openwrt
+        run: make package/network/config/firewall4/prepare -j1 V=s
 
       - name: Download source packages
         working-directory: openwrt
