@@ -63,23 +63,59 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/mufeng05/turboacc/main/add_turboacc.sh -o add_turboacc.sh
           bash add_turboacc.sh
 
-      - name: Fix FullCone patch for firewall4 2026-11-08
+      - name: Rebase TurboACC patches for firewall4 3722eadc
         if: ${{ inputs.enable_fullcone == true }}
         working-directory: openwrt
         run: |
           fw4_makefile=package/network/config/firewall4/Makefile
-          p=package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
-          grep '^PKG_SOURCE_DATE:=' "$fw4_makefile"
-          if grep -qx 'PKG_SOURCE_DATE:=2026-11-08' "$fw4_makefile" &&
-             grep -q '^@@ -5,6 +5,10 @@ config defaults$' "$p"; then
-            sed -i \
-              -e 's/^@@ -5,6 +5,10 @@ config defaults$/@@ -5,4 +5,8 @@ config defaults/' \
-              -e '/^ # Uncomment this line to disable ipv6 rules$/d' \
-              -e '/^ #[[:space:]]*option disable_ipv6[[:space:]]*1$/d' \
-              "$p"
-            echo 'Fixed outdated firewall4 patch context.'
+          grep -E '^PKG_SOURCE_(DATE|VERSION):=' "$fw4_makefile"
+          if grep -qx 'PKG_SOURCE_VERSION:=3722eadc088c3ab81389596ca9796112b436583a' "$fw4_makefile"; then
+            python3 - <<'PY'
+          from pathlib import Path
+          
+          directory = Path('package/network/config/firewall4/patches')
+          old_comments = [
+              ' # Uncomment this line to disable ipv6 rules\n',
+              ' #\toption disable_ipv6\t1\n',
+          ]
+          
+          def rebase_config(path, old_header, new_header):
+              text = path.read_text()
+              if old_header not in text:
+                  print(f'{path.name}: known old configuration hunk not found; unchanged')
+                  return text
+              for comment in old_comments:
+                  if text.count(comment) != 1:
+                      raise SystemExit(f'{path.name}: unexpected patch context; inspect before building')
+              text = text.replace(old_header, new_header, 1)
+              for comment in old_comments:
+                  text = text.replace(comment, '', 1)
+              print(f'{path.name}: removed obsolete IPv6 comment context')
+              return text
+          
+          p001 = directory / '001-firewall4-add-support-for-fullcone-nat.patch'
+          text = rebase_config(p001,
+                               '@@ -5,6 +5,10 @@ config defaults',
+                               '@@ -5,4 +5,8 @@ config defaults')
+          before = '@@ -2299,10 +2355,23 @@ return {'
+          after = '@@ -2299,11 +2355,24 @@ return {'
+          if before in text:
+              anchor = ' \t\tzone.related_physdevs = related_physdevs;\n'
+              if text.count(anchor) != 1:
+                  raise SystemExit(f'{p001.name}: unexpected related_physdevs context')
+              text = text.replace(before, after, 1)
+              text = text.replace(anchor, anchor + ' \t\tzone.related_l3devs = related_l3devs;\n', 1)
+              print(f'{p001.name}: rebased related_l3devs context')
+          p001.write_text(text)
+          
+          p003 = directory / '003-add-tcpcca-default-and-apply.patch'
+          text = rebase_config(p003,
+                               '@@ -5,6 +5,7 @@\n',
+                               '@@ -5,4 +5,5 @@\n')
+          p003.write_text(text)
+          PY
           else
-            echo 'Known patch/version combination not detected; leaving patch unchanged.'
+            echo 'Different firewall4 revision: local compatibility changes not applied.'
           fi
 
       - name: Apply custom config & LAN IP
@@ -103,6 +139,13 @@ jobs:
         if: ${{ inputs.enable_fullcone == true }}
         working-directory: openwrt
         run: make package/network/config/firewall4/prepare -j1 V=s
+
+      - name: Check nftables and libnftnl patches
+        if: ${{ inputs.enable_fullcone == true }}
+        working-directory: openwrt
+        run: |
+          make package/libs/libnftnl/prepare -j1 V=s
+          make package/network/utils/nftables/prepare -j1 V=s
 
       - name: Download source packages
         working-directory: openwrt
