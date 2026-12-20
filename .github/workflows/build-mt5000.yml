@@ -1,0 +1,102 @@
+name: Build Official OpenWrt for GL-MT5000 (PR #24237)
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_fullcone:
+        description: '注入 mufeng05/turboacc（FullCone NAT1 + 硬件卸载）'
+        required: true
+        default: true
+        type: boolean
+      lan_ip:
+        description: '默认 LAN 口管理 IP（例如 10.1.1.1）'
+        required: false
+        default: '10.1.1.1'
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+            gcc-multilib g++-multilib gettext genisoimage git gperf haveged help2man intltool \
+            libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool llvm lrzsz msmtp ninja-build p7zip p7zip-full patch pkgconf python3 \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools \
+            subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Fetch OpenWrt PR #24237 (GL-MT5000)
+        run: |
+          mkdir -p openwrt
+          cd openwrt
+          git init
+          git remote add origin https://github.com/openwrt/openwrt.git
+          git fetch --depth 1 origin pull/24237/head:pr-24237
+          git checkout pr-24237
+
+      - name: Update and install feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Inject mufeng05/turboacc (FullCone NAT1)
+        if: ${{ inputs.enable_fullcone == true }}
+        working-directory: openwrt
+        run: |
+          curl -sSL https://raw.githubusercontent.com/mufeng05/turboacc/main/add_turboacc.sh -o add_turboacc.sh
+          bash add_turboacc.sh
+
+      - name: Apply custom config & LAN IP
+        run: |
+          cp mt5000.config openwrt/.config
+          if [ "${{ inputs.enable_fullcone }}" = "true" ]; then
+            echo "CONFIG_PACKAGE_luci-app-turboacc=y" >> openwrt/.config
+            echo "CONFIG_PACKAGE_luci-i18n-turboacc-zh-cn=y" >> openwrt/.config
+          fi
+          if [ -n "${{ inputs.lan_ip }}" ] && [ "${{ inputs.lan_ip }}" != "192.168.1.1" ]; then
+            sed -i "s/192.168.1.1/${{ inputs.lan_ip }}/g" openwrt/package/base-files/files/bin/config_generate
+          fi
+          cd openwrt
+          make defconfig
+
+      - name: Download source packages
+        working-directory: openwrt
+        run: |
+          make download -j8
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Organize output files
+        run: |
+          mkdir -p artifact
+          cp openwrt/bin/targets/mediatek/filogic/*gl-mt5000* artifact/
+          cp openwrt/bin/targets/mediatek/filogic/sha256sums artifact/
+          ls -lh artifact/
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gl-mt5000-openwrt-pr24237
+          path: artifact/
+          retention-days: 30
