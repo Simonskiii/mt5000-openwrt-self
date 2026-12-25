@@ -42,14 +42,14 @@ jobs:
 
       - name: Fetch latest OpenWrt main + merge PR #24237 (GL-MT5000)
         run: |
-          git clone --filter=blob:none --branch main https://github.com/openwrt/openwrt.git openwrt
+          git clone --branch main --single-branch https://github.com/openwrt/openwrt.git openwrt
           cd openwrt
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
           git fetch origin pull/24237/head:pr-24237
           git merge --no-edit pr-24237
           git log -n 3 --oneline
-          grep -H 'PKG_SOURCE_DATE:=' package/network/services/uhttpd/Makefile package/system/procd/Makefile package/network/services/dnsmasq/Makefile
+          grep -H -E '^PKG_(VERSION|SOURCE_DATE):=' package/network/services/uhttpd/Makefile package/system/procd/Makefile package/network/services/dnsmasq/Makefile
 
       - name: Update and install feeds
         working-directory: openwrt
