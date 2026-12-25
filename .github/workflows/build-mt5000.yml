@@ -47,7 +47,7 @@ jobs:
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
           git fetch origin pull/24237/head:pr-24237
-          git merge --no-edit pr-24237
+          git merge --no-edit -X ours pr-24237
           git log -n 3 --oneline
           grep -H -E '^PKG_(VERSION|SOURCE_DATE):=' package/network/services/uhttpd/Makefile package/system/procd/Makefile package/network/services/dnsmasq/Makefile
 
