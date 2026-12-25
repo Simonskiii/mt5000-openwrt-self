@@ -40,15 +40,16 @@ jobs:
             python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools \
             subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
 
-      - name: Fetch OpenWrt PR #24237 (GL-MT5000)
+      - name: Fetch latest OpenWrt main + merge PR #24237 (GL-MT5000)
         run: |
-          mkdir -p openwrt
+          git clone --filter=blob:none --branch main https://github.com/openwrt/openwrt.git openwrt
           cd openwrt
-          git init
-          git remote add origin https://github.com/openwrt/openwrt.git
-          git fetch --depth 1 origin pull/24237/head:pr-24237
-          git checkout pr-24237
-          git rev-parse HEAD
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          git fetch origin pull/24237/head:pr-24237
+          git merge --no-edit pr-24237
+          git log -n 3 --oneline
+          grep -H 'PKG_SOURCE_DATE:=' package/network/services/uhttpd/Makefile package/system/procd/Makefile package/network/services/dnsmasq/Makefile
 
       - name: Update and install feeds
         working-directory: openwrt
