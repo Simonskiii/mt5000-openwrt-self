@@ -109,10 +109,14 @@ jobs:
               print(f'{p001.name}: rebased related_l3devs context')
           p001.write_text(text)
           
-          p003 = directory / '003-add-tcpcca-default-and-apply.patch'
-          if p003.exists():
-              p003.unlink()
-              print(f'{p003.name}: removed (FullCone NAT unaffected)')
+          for name in (
+              '003-add-tcpcca-default-and-apply.patch',
+              '100-firewall4-hw-offload-ipv4-only-and-vendor-hnat.patch',
+          ):
+              patch_file = directory / name
+              if patch_file.exists():
+                  patch_file.unlink()
+                  print(f'{patch_file.name}: removed (FullCone NAT & native HNAT unaffected)')
           PY
           else
             echo 'Different firewall4 revision: local compatibility changes not applied.'
