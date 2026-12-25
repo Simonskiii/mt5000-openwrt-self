@@ -110,10 +110,9 @@ jobs:
           p001.write_text(text)
           
           p003 = directory / '003-add-tcpcca-default-and-apply.patch'
-          text = rebase_config(p003,
-                               '@@ -5,6 +5,7 @@\n',
-                               '@@ -5,4 +5,5 @@\n')
-          p003.write_text(text)
+          if p003.exists():
+              p003.unlink()
+              print(f'{p003.name}: removed (FullCone NAT unaffected)')
           PY
           else
             echo 'Different firewall4 revision: local compatibility changes not applied.'
