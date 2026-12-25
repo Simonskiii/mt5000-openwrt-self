@@ -70,7 +70,7 @@ jobs:
         run: |
           fw4_makefile=package/network/config/firewall4/Makefile
           grep -E '^PKG_SOURCE_(DATE|VERSION):=' "$fw4_makefile"
-          if grep -qx 'PKG_SOURCE_VERSION:=3722eadc088c3ab81389596ca9796112b436583a' "$fw4_makefile"; then
+          if grep -qE '^PKG_SOURCE_VERSION:=(3722eadc|59a9db83)' "$fw4_makefile"; then
             python3 - <<'PY'
           from pathlib import Path
           
